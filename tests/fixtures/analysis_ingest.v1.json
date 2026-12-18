@@ -1,0 +1,357 @@
+{
+  "$defs": {
+    "Claim": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ClaimKind"
+        },
+        "statement": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Statement",
+          "type": "string"
+        },
+        "attribute": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "machine key, e.g. tempo_bpm, key, mood, timbre, valence, arousal",
+          "title": "Attribute"
+        },
+        "value": {
+          "default": null,
+          "title": "Value"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "maxItems": 50,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "verification": {
+          "default": "unverified",
+          "enum": [
+            "unverified",
+            "consistent",
+            "contradicted",
+            "unverifiable"
+          ],
+          "title": "Verification",
+          "type": "string"
+        },
+        "stance": {
+          "anyOf": [
+            {
+              "enum": [
+                "agree",
+                "disagree",
+                "independent",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "aesthetic claims only: relation to the user's stated taste",
+          "title": "Stance"
+        }
+      },
+      "required": [
+        "kind",
+        "statement"
+      ],
+      "title": "Claim",
+      "type": "object"
+    },
+    "ClaimKind": {
+      "enum": [
+        "detected",
+        "inferred",
+        "aesthetic"
+      ],
+      "title": "ClaimKind",
+      "type": "string"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "description": "A pointer into the audio that supports a claim.\n支持某条陈述的听觉证据（时间戳 + 可选特征值）。",
+      "properties": {
+        "start_sec": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Sec"
+        },
+        "end_sec": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Sec"
+        },
+        "feature": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feature"
+        },
+        "value": {
+          "default": null,
+          "title": "Value"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "title": "Evidence",
+      "type": "object"
+    },
+    "Producer": {
+      "additionalProperties": false,
+      "description": "Who produced the analysis. 分析结果的生产者。",
+      "properties": {
+        "kind": {
+          "enum": [
+            "extractor",
+            "model",
+            "aesthetic",
+            "human"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "description": "e.g. librosa, essentia, gemini-2.5-pro, claude",
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "default": "",
+          "maxLength": 60,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "title": "Producer",
+      "type": "object"
+    },
+    "Segment": {
+      "additionalProperties": false,
+      "properties": {
+        "start_sec": {
+          "minimum": 0,
+          "title": "Start Sec",
+          "type": "number"
+        },
+        "end_sec": {
+          "minimum": 0,
+          "title": "End Sec",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_sec",
+        "end_sec"
+      ],
+      "title": "Segment",
+      "type": "object"
+    },
+    "TrackRef": {
+      "additionalProperties": false,
+      "description": "How a producer identifies a recording. Any identifier that matches an\nexisting track resolves to it; otherwise a new track is created.\n生产者如何指认一段录音。任一 identifier 命中即复用已有曲目。\nidentifiers 例：{\"netease\": \"186016\", \"sha256\": \"...\", \"chromaprint\": \"...\", \"isrc\": \"...\"}",
+      "properties": {
+        "title": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Title",
+          "type": "string"
+        },
+        "artist": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Artist",
+          "type": "string"
+        },
+        "album": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Album",
+          "type": "string"
+        },
+        "duration_sec": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Sec"
+        },
+        "version_label": {
+          "default": "",
+          "description": "distinguishes performances of the same work, e.g. 'Gould 1981', 'Live at Budokan'",
+          "maxLength": 200,
+          "title": "Version Label",
+          "type": "string"
+        },
+        "work_key": {
+          "default": "",
+          "description": "groups different performances of one work; defaults to normalized artist|title",
+          "maxLength": 300,
+          "title": "Work Key",
+          "type": "string"
+        },
+        "identifiers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Identifiers",
+          "type": "object"
+        }
+      },
+      "title": "TrackRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Payload a worker pushes after analysing (part of) a track.\nworker 分析完一段音频后推送的载荷。",
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "analysis_id": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "idempotency key; re-sending the same id replaces the earlier result",
+      "title": "Analysis Id"
+    },
+    "track": {
+      "$ref": "#/$defs/TrackRef"
+    },
+    "producer": {
+      "$ref": "#/$defs/Producer"
+    },
+    "segment": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Segment"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "features": {
+      "additionalProperties": true,
+      "description": "raw objective feature summary; only extractors may send it",
+      "title": "Features",
+      "type": "object"
+    },
+    "claims": {
+      "items": {
+        "$ref": "#/$defs/Claim"
+      },
+      "maxItems": 500,
+      "title": "Claims",
+      "type": "array"
+    },
+    "created_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Created At"
+    }
+  },
+  "required": [
+    "track",
+    "producer"
+  ],
+  "title": "AnalysisIngest",
+  "type": "object"
+}
