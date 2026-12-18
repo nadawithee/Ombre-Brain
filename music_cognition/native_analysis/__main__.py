@@ -1,5 +1,5 @@
 import sys
 
-from .cli import main
+from .rei_listen_v2 import main
 
 sys.exit(main())

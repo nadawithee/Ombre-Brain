@@ -1,15 +1,15 @@
 """Drop-in successor for the bot's ``rei_music_listen.py describe`` (not deployed automatically).
 
-Same contract as production: run as a subprocess with a minimal env, print ONE JSON object
-on the last stdout line (``listening_notes`` or ``error``), never keep audio.
+Same contract as production: subprocess with a minimal env, ONE JSON object on the last stdout
+line (``listening_notes`` or ``error``), no audio kept. Goes through the module-9 router, so the
+fallback chain, retries, budget and hallucination checks are shared with every other caller.
 
-    # NetEase song (reuses production rei_music_listen.fetch_clip for the download)
-    python -m music_cognition.native_analysis.rei_listen_v2 --song-id 186016 --start 30 --duration 120
-    # A local file, e.g. an audio file the user sent on Telegram (the path that failed before)
-    python -m music_cognition.native_analysis.rei_listen_v2 --file /tmp/x/voice.mp3 --duration 120
+    python -m music_cognition.native_analysis --song-id 186016 --start 30 --duration 120
+    python -m music_cognition.native_analysis --file /tmp/x/audio.mp3 --duration 120   # Telegram audio
 
-Env: REI_BOT_DIR (where rei_music_listen.py lives, default ~/rei_bot), REI_GEMINI_BIN,
-REI_LISTEN_MODEL, MCE_LISTEN_BUDGET (seconds, default 280 < MCP_TOOL_TIMEOUT 300).
+Env: REI_BOT_DIR (default ~/rei_bot), REI_GEMINI_BIN, REI_LISTEN_MODEL,
+     MUSIC_MODEL_CHAIN (default "agy"; paid adapters stay off unless MUSIC_ALLOW_PAID=1),
+     MCE_LISTEN_BUDGET seconds (default 280, below the bot's 300 s MCP tool timeout).
 """
 from __future__ import annotations
 
@@ -17,14 +17,17 @@ import argparse
 import asyncio
 import json
 import os
-import shutil
 import sys
-import tempfile
 from pathlib import Path
 
-from .adapters.antigravity_cli import AntigravityCliAdapter
+from ..models.errors import AllAdaptersFailed
+from ..models.factory import build_router, register_adapter
+from ..models.schema import AnalysisRequest, ObjectiveFeatures
 from .compat import to_listen_payload
-from .engine import EngineConfig, NativeAnalysisEngine
+from .provider import AntigravityCliProvider
+from .whale import features_from_whale_listen
+
+MAX_LISTEN_S = 120
 
 
 def _cleanup_hook(bot_dir: Path):
@@ -36,58 +39,59 @@ def _cleanup_hook(bot_dir: Path):
         return None
 
 
-def _fetch_netease(bot_dir: Path, song_id: int, start: int, seconds: int, dest: Path) -> dict:
-    sys.path.insert(0, str(bot_dir))
-    import rei_music_listen as legacy
-    legacy.MAX_SECONDS = max(legacy.MAX_SECONDS, seconds)   # production caps at 90 s
-    return legacy.fetch_clip(song_id, start, seconds, dest)
+def _load_features(a) -> ObjectiveFeatures | None:
+    if a.features:
+        return ObjectiveFeatures.from_dict(json.loads(Path(a.features).read_text("utf-8")))
+    if a.whale:
+        return features_from_whale_listen(json.loads(Path(a.whale).read_text("utf-8")))
+    return None
 
 
 async def _run(a) -> dict:
     bot_dir = Path(os.environ.get("REI_BOT_DIR", str(Path.home() / "rei_bot")))
-    cfg = EngineConfig(total_budget=float(os.environ.get("MCE_LISTEN_BUDGET", "280")))
-    adapter = AntigravityCliAdapter(
-        binary=os.environ.get("REI_GEMINI_BIN") or str(bot_dir / ".antigravity-runtime/agy"),
-        cleanup=_cleanup_hook(bot_dir))
-    engine = NativeAnalysisEngine([adapter], cfg)
-    work = Path(tempfile.mkdtemp(prefix="rei_listen2_", dir="/tmp"))
+    os.environ.setdefault("REI_GEMINI_BIN", str(bot_dir / ".antigravity-runtime/agy"))
+    register_adapter("agy", AntigravityCliProvider, replace=True)
+    router = build_router(os.environ.get("MUSIC_MODEL_CHAIN", "agy"))
+    router.cfg.deadline_s = float(os.environ.get("MCE_LISTEN_BUDGET", "280"))
+    router.cfg.max_retries = 1
+    for ad in router.adapters:
+        if isinstance(ad, AntigravityCliProvider):
+            ad.cleanup = _cleanup_hook(bot_dir)
+    start, seconds = float(a.start), float(a.duration)
+    req = AnalysisRequest(audio_path=a.file or "", segment_start_s=start, segment_end_s=start + seconds,
+                          features=_load_features(a), language="zh",
+                          source_ids={"netease_id": str(a.song_id)} if a.song_id else {})
+    info = {"song_id": a.song_id} if a.song_id else {}
     try:
-        work.chmod(0o700)
-        info: dict = {}
-        if a.song_id:
-            clip = await asyncio.to_thread(_fetch_netease, bot_dir, a.song_id, a.start, a.duration, work)
-            if clip.get("error"):
-                return clip
-            path = clip.pop("path")
-            info = clip
-            offset = float(clip.get("clip_start") or 0)
-            # The clip already starts at `offset`; analyse it whole, then report song time.
-            result = await engine.analyze(path, start=0, duration=a.duration,
-                                          forbidden_terms=[t for t in (clip.get("title"), clip.get("artists")) if t])
-            for seg in result.segments:
-                seg.start += offset
-                seg.end += offset
-                for e in seg.evidence:
-                    e.start += offset
-                    e.end += offset
-            result.analysed_start += offset
-            result.analysed_end += offset
-        else:
-            result = await engine.analyze(a.file, start=a.start, duration=a.duration)
-        return to_listen_payload(result, info)
+        va = await asyncio.wait_for(router.analyze(req), router.cfg.deadline_s + 10)
+    except AllAdaptersFailed as exc:
+        return to_listen_payload(None, start=start, end=start, info=info, attempts=exc.attempts)
+    except asyncio.TimeoutError:
+        return dict(info, error="listen_failed", attempts=[{"adapter": "router", "error_type": "Deadline"}])
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        for ad in router.adapters:
+            await ad.aclose()
+    native = next((ad.capabilities.native_audio for ad in router.adapters if ad.name == va.provider), False)
+    times = [t for c in va.claims for t in (c.claim.start_s, c.claim.end_s) if t is not None]
+    heard = next((w for w in va.warnings if w.startswith("heard ")), None)
+    if heard:
+        lo, hi = (float(x) for x in heard.split()[1].rstrip("s").split("-"))
+    else:
+        lo, hi = start, max([start + seconds] + times)
+    return to_listen_payload(va, start=lo, end=hi, info=info, native_audio=native)
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser()
+    p = argparse.ArgumentParser(prog="music_cognition.native_analysis")
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--song-id", type=int)
     src.add_argument("--file")
     p.add_argument("--start", type=int, default=0)
-    p.add_argument("--duration", type=int, default=120)
+    p.add_argument("--duration", type=int, default=MAX_LISTEN_S)
+    p.add_argument("--features", help="ObjectiveFeatures JSON from the feature extractor")
+    p.add_argument("--whale", help="whale-listen notes JSON (used as detected evidence)")
     a = p.parse_args(argv)
-    a.duration = max(10, min(240, a.duration))
+    a.duration = max(10, min(MAX_LISTEN_S, a.duration))
     try:
         out = asyncio.run(_run(a))
     except Exception as exc:   # never leak cookies/URLs: type only

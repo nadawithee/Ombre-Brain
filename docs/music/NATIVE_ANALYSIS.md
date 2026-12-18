@@ -1,8 +1,7 @@
-# 高级音乐分析（原生音频理解模型）· `music_cognition.native_analysis`
+# 原生听歌 provider · `music_cognition.native_analysis`
 
-模块 3。让一个“能直接听音频”的模型听一段音乐，输出**带时间戳的听觉证据**。
-这里产出的每一条结论都是 **模型推断**（`provenance = model_inference`，入库为 `kind = inferred`），
-既不是客观检测（模块 2），也不是审美评价（模块 4）。
+模块 3。让能直接听音频的模型去听一段音乐，输出**带时间戳的听觉证据**，全部属于 **模型推断**（`kind = inferred`）。
+降级链、重试、熔断、预算、幻觉检测、置信度和 Ombre Brain 导出统一由模块 9（`music_cognition.models`，[MODELS.md](MODELS.md)）负责；本包只提供“agy 听歌”这一个 provider 和给 bot 用的入口。
 
 ---
 
@@ -47,105 +46,64 @@
 
 ```
 music_cognition/native_analysis/
-  schema.py        Evidence / SegmentResult / AnalysisResult / DetectedContext（三层来源标签）
-  prompt.py        要求严格 JSON + 片段内相对时间戳；不告诉模型歌名歌手
-  parse.py         JSON（含代码块/前后废话）→ 证据；不守规矩的散文输出按时间戳句子降级解析
-  timecode.py      25 / "25s" / "0:25" / "1:02.5" / "1分02秒" …
-  validate.py      幻觉检测与置信度校准
-  segment.py       切窗（≤ 模型上限，2 s 重叠）+ ffmpeg 切成单声道 64 kbps 小片段
-  engine.py        适配器链：重试、自动降级、总时间预算、并发 1
-  adapters/        base（契约）· antigravity_cli（生产路径）· gemini_api（可选，计费，默认禁用）· mock
-  compat.py        输出与旧 rei_music_listen 完全相同的 JSON 形状（listening_notes / error）
-  ingest.py        导出 Ombre Brain AnalysisIngest v1.0，并可 POST /api/music/ingest
-  rei_listen_v2.py 给 bot 用的子进程入口（网易云 song_id 或本地文件）
-  cli.py           python -m music_cognition.native_analysis
+  provider.py       AntigravityCliProvider：在 import 时 register_adapter("agy", …)
+  segment.py        ffmpeg 切片（单声道 64 kbps）与切窗
+  compat.py         VerifiedAnalysis → 旧 rei_music_listen 的 JSON 形状（listening_notes / error）
+  rei_listen_v2.py  给 bot 的子进程入口（网易云 song_id 或本地文件），也是 `python -m music_cognition.native_analysis`
+  whale.py          whale-listen（MIT）音符 JSON → ObjectiveFeatures（时长、起音、静默活动曲线）
 ```
 
-只依赖标准库；`httpx`（已在 requirements）只在 Gemini API 适配器和推送时用到；切片需要系统 `ffmpeg/ffprobe`。
-
-## 2. 输出
-
-```jsonc
-{
-  "provenance": "model_inference",
-  "label": "模型推断 / model inference — not an objective measurement",
-  "analysed_start": 30, "analysed_end": 150, "heard_seconds": 120,
-  "models": ["antigravity_cli:Gemini 4 Carbon (Medium)"],
-  "overall_confidence": 0.61,
-  "evidence": [
-    {"start": 41.0, "end": 48.0, "category": "vocals", "observation": "轻柔气声女声进入",
-     "model_confidence": 0.7, "confidence": 0.7, "flags": [], "provenance": "model_inference"}
-  ],
-  "segments": [ /* 每个窗口：用了哪个模型、每次尝试的错误类型、耗时、解析模式 */ ]
-}
-```
-
-时间戳一律是**原音频的绝对秒数**（模型给的是片段内相对时间，引擎换算）。
-
-## 3. 幻觉检测与置信度
-
-| 检查 | 处理 |
-|---|---|
-| 时间戳超出片段 | 若恰好落在原曲时间范围 → 视为模型用了原曲时间，`time_rebased`；否则 `out_of_range` + `rejected`（不进公开证据，只留审计） |
-| 没有时间戳 | `untimed`，置信度 ≤ 0.3 |
-| 歌词 | `lyrics_unverified`，置信度 ≤ 0.6 |
-| 散文而非 JSON | 置信度 × 0.85 |
-| 与检测到的静默段重叠 ≥ 80% 却说有声音 | `conflicts_detected_silence`，× 0.3 |
-| BPM 与检测值不符（允许 ½、2、⅔、1.5 倍） | `tempo_conflict` × 0.4；相符 `tempo_consistent` + 0.1 |
-| 检测无人声却描述人声（或反之） | `conflicts_detected_*` |
-| 提到了没告诉模型的歌名/歌手 | `outside_knowledge` × 0.3 |
-| 任何情况 | 上限 0.9：模型推断永远不当作确定事实 |
-
-“检测值”来自模块 2 的 `DetectedContext`，也可以直接用 [whale-listen](https://github.com/migratorywhale/whale-listen)（MIT）的音符 JSON：`DetectedContext.from_whale_listen(json)` 会算出静默段和每 10 秒音符密度。本模块不引入它的 basic-pitch/onnxruntime 依赖。
-
-引擎级判据：模型自称听不到、`agy` 没有完成 read_file、或没有任何可用的带时间戳证据 → 这一段算失败并换下一个模型，**不会把空话当成听到了**。
-
-## 4. 模型可替换 / 自动降级
-
-```python
-from music_cognition.native_analysis import NativeAnalysisEngine, EngineConfig
-from music_cognition.native_analysis.adapters.antigravity_cli import AntigravityCliAdapter
-from music_cognition.native_analysis.adapters.gemini_api import GeminiApiAdapter
-
-engine = NativeAnalysisEngine([AntigravityCliAdapter(), GeminiApiAdapter()],
-                              EngineConfig(allow_billable=False))
-result = await engine.analyze(asset_or_path, start=30, duration=120, detected=ctx)
-```
-
-- 新模型 = 实现 `AudioModelAdapter.analyze(clip_path, prompt, timeout) -> ModelOutput`。
-- 错误分类：`auth / quota / unavailable / billable_blocked` → 本次请求内不再用该模型；`timeout / transient / bad_output` → 重试一次；`not_heard / too_large` → 换下一个。
-- `billable=True` 的适配器（Gemini API）在 `allow_billable=False`（默认）时**根本不会被调用**，只配置 key 也不会花钱。
-- 结果按模型分别入库（`producer.name = "<adapter>:<model_id>"`）。换模型后旧推断可 `supersede_producer`，曲目、审美、记忆都挂在 `track_id` 上，不需要重建。
-
-## 5. 低内存 VPS
-
-单并发；片段 64 kbps 单声道，用完即删；总预算默认 280 s（低于 bot 的 300 s 工具超时），每次模型调用 ≤150 s 并在超时时杀掉子进程；不加载任何 ML 模型到内存。
-
-## 6. 接入 Ombre Brain
-
-```python
-from music_cognition.native_analysis.ingest import to_analysis_ingest, push_ingest
-payloads = to_analysis_ingest(result, {"title": t, "artist": a, "identifiers": {"netease": "186016", "sha256": h}})
-await push_ingest(payloads, "http://127.0.0.1:8000", os.environ["OMBRE_MUSIC_TOKEN"])
-```
-
-每条证据 → 一条 `inferred` claim（`attribute` = 类别，`evidence` = 时间戳，`verification` 由上表决定：冲突 → `contradicted`，BPM 相符 → `consistent`，无时间戳 → `unverifiable`）。`analysis_id` 由模型+曲目+区间+prompt 版本哈希而来，重推幂等。测试用 PR 2 的 JSON Schema 校验了载荷。
-
-## 7. 接入现有 bot（建议步骤，未部署）
-
-**不改生产服务器**是本次的约束，以下由用户确认后再做：
-
-1. 把 `music_cognition/` 放到 VPS 上 bot 能 import 的位置（或 `pip install -e`）。
-2. `music.listen` / `music__listen`：把子进程从 `rei_music_listen.run_args('describe', …)` 换成
-   `python -m music_cognition.native_analysis.rei_listen_v2 --song-id N --start S --duration D`。输出形状不变，多了 `evidence` 和 `error_kinds`。把外层等待从 420 s 改为 290 s，工具描述里的 `duration_seconds` 上限改为 120。
-3. 用户发来的音频（结论 1）：在 `rei_media._prepare_voice_or_audio` 里对 `kind == "audio"`（以及 `audio/*` 文档）在转写之外再调用
-   `rei_listen_v2 --file <私有临时文件> --duration 120`，把 `listening_notes` 作为“模型推断的听感”附进 `<telegram_attachment>`，并改掉“you cannot hear”的提示。`voice`（语音消息）保持只转写。
-4. 观察 `error_kinds`，就能区分登录过期 / 配额 / 超时 / 没听到。
-
-## 8. 测试
+启用：
 
 ```bash
-python -m pytest tests/test_native_analysis.py -q   # 45 passed，无网络、无付费 API
+MUSIC_ADAPTER_MODULES=music_cognition.native_analysis.provider
+MUSIC_MODEL_CHAIN=agy,gemini,features_only     # agy 在前；付费适配器默认不调用
+REI_GEMINI_BIN=~/rei_bot/.antigravity-runtime/agy
+REI_LISTEN_MODEL="Gemini 4 Carbon (Medium)"
 ```
 
-覆盖：时间戳解析、JSON/散文解析、全部幻觉规则、whale-listen 转换、切窗、引擎的重试/降级/预算/计费保护/适配器异常、用假 `agy` 脚本跑通 CLI 适配器（成功、没听到、配额、超时）、用 httpx MockTransport 测 Gemini API、真实 ffmpeg 切片、bot 子进程入口（假 bot 目录）、AnalysisIngest Schema 校验与推送。
+## 2. provider 契约（对接模块 9）
+
+- `Capabilities(max_duration_s=120, native_audio=True, cost_tier=FREE)`：用 bot 自己的 CLI 登录，`useG1Credits=false`，不产生计费。超过 120 秒的请求由路由器跳过，调用方用 `segment_start_s/segment_end_s` 指定要听的两分钟。
+- 输入：`audio_path`（本地文件，按 segment 切片），或 `source_ids["netease_id"]`（复用生产的 `rei_music_listen.fetch_clip` 下载，网易云 cookie 不进入本进程以外的地方；生产里 90 秒的上限在这里放宽到 120 秒）。
+- 提示词与解析用模块 9 的 `SYSTEM_PROMPT` / `build_user_prompt` / `parse_model_output`，所有 provider 输出可比。模型拿到的是片段内相对时间，provider 加上片段起点转成**原曲绝对秒**；超出片段范围的时间戳会被清空（这条说法保留但无时间），并写进 warnings。
+- “真的听了”的判据沿用生产：必须看到对这个片段文件完成的 `read_file` 步骤；模型说“听不到”或没有任何说法，同样视为没听到。
+- 错误类型：
+
+| 情况 | 抛出 | 路由器行为 |
+|---|---|---|
+| stderr / 结果含 quota、429、RESOURCE_EXHAUSTED | `QuotaExceeded` | 直接降级 |
+| login / oauth / 401 / 403 | `PermanentError` | 直接降级（登录过期，重试无用） |
+| 超时（子进程被杀掉） | `AdapterTimeout` | 重试后降级 |
+| 没有 read_file、听不到、空回答 | `InvalidResponse` | 重试一次后降级 |
+| agy 非零退出且无输出 | `Unavailable` | 重试后降级 |
+| 找不到 agy | `NotConfigured` | 跳过，不计熔断 |
+| 无文件也无 song_id、网易云无版权/VIP | `UnsupportedInput` | 跳过，不计熔断 |
+
+## 3. 给 bot 的入口（兼容旧工具）
+
+```bash
+python -m music_cognition.native_analysis --song-id 186016 --start 30 --duration 120
+python -m music_cognition.native_analysis --file /tmp/x/audio.mp3 --duration 120 [--features f.json | --whale notes.json]
+```
+
+最后一行输出一个 JSON，与旧 `rei_music_listen.py describe` 相同的键：成功时 `listening_notes`（每行 `[m:ss–m:ss] 类别：说法（听到：证据）`，开头标明“模型推断，非客观测量”；被客观特征否定的标“可能是幻觉”，低置信度标“不确定”；审美类说法不放进来），失败时 `error = "listen_failed"` 加上每次尝试的 `attempts`（适配器、错误类型），不再是一个看不出原因的字符串。如果最后只有不听音频的 `features_only` 给出了结果，也按没听成处理，避免把特征推算当成“听到了”。
+
+默认总时限 280 秒（`MCE_LISTEN_BUDGET`），低于 bot 的 300 秒工具超时。
+
+## 4. 接入现有 bot（建议步骤，未部署）
+
+本次约束是**不改生产服务器**，以下由用户确认后再做：
+
+1. 把 `music_cognition/` 放到 VPS 上 bot 能 import 的位置（或 `pip install -e`）。
+2. `music.listen` / `music__listen`：子进程从 `rei_music_listen.run_args('describe', …)` 换成 `python -m music_cognition.native_analysis --song-id N --start S --duration D`；外层等待从 420 秒改为 290 秒；工具描述里 `duration_seconds` 上限改为 120。
+3. 用户直接发来的音频（第 0 节结论 1）：在 `rei_media._prepare_voice_or_audio` 中，对 `kind == "audio"`（以及 `audio/*` 文档）在转写之外再调用 `--file <私有临时文件> --duration 120`，把 `listening_notes` 作为“模型推断的听感”放进 `<telegram_attachment>`，并改掉“you cannot hear”的提示。语音消息（`voice`）仍只做转写。
+4. 观察输出里的 `attempts`，就能分清登录过期、配额、超时还是没听到。
+
+## 5. 测试
+
+```bash
+python -m pytest tests/test_native_analysis.py -q    # 17 passed：无网络、无付费 API
+```
+
+用假的 `agy` 脚本模拟 stream-json：成功、没 read_file、听不到、配额、登录过期、超时；真实 ffmpeg 切片；网易云取片（含试听限制）；经模块 9 路由器的正常与降级路径；bot 入口（假 bot 目录）；whale-listen 转换。

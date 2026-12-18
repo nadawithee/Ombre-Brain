@@ -1,19 +1,13 @@
-"""Native audio-understanding analysis with timestamped auditory evidence.
+"""Native audio listening (module 3): the Antigravity CLI ``agy`` provider for the
+``music_cognition.models`` router, plus the bot-facing entry point.
 
-Every claim this package produces is a *model inference* (``Provenance.MODEL_INFERENCE``).
-It never emits objective detections or aesthetic judgements; those belong to other
-modules. The audio-understanding model sits behind :class:`AudioModelAdapter`, so it
-can be swapped without touching stored results (results keep the model id with them).
+Everything here is *model inference*. Fallback, retries, budgets, hallucination checks and
+confidence are owned by ``music_cognition.models`` (module 9); this package only listens.
+
+    MUSIC_ADAPTER_MODULES=music_cognition.native_analysis.provider
+    MUSIC_MODEL_CHAIN=agy,gemini,features_only
 """
-from .schema import (
-    AnalysisResult, Evidence, EvidenceCategory, Provenance, SegmentResult, DetectedContext,
-)
-from .engine import NativeAnalysisEngine, EngineConfig
-from .adapters.base import AudioModelAdapter, AdapterError, AdapterErrorKind, ModelOutput
+from .provider import AntigravityCliProvider, agy_settings, parse_stream
+from .whale import features_from_whale_listen
 
-__all__ = [
-    "AnalysisResult", "Evidence", "EvidenceCategory", "Provenance", "SegmentResult",
-    "DetectedContext", "NativeAnalysisEngine", "EngineConfig", "AudioModelAdapter",
-    "AdapterError", "AdapterErrorKind", "ModelOutput",
-]
-SCHEMA_VERSION = "1.0"
+__all__ = ["AntigravityCliProvider", "agy_settings", "parse_stream", "features_from_whale_listen"]
