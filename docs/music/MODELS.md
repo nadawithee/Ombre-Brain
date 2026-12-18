@@ -29,12 +29,52 @@ AudioModelAdapter (adapters/base.py)
 所有适配器都通过 `parsing.parse_model_output` 把输出归一成同一个 `Claim` 结构，下游的审美库和记忆库
 只认 `schema.py`。所以以后换模型时，新增一个适配器、改一下 `MUSIC_MODEL_CHAIN` 就行，数据库不用重建。
 
-新增一个模型的步骤：
+### Provider 注册接口（外部模块接入，例如第 3 项的 agy / Gemini 听歌）
 
-1. 继承 `AudioModelAdapter`，实现 `capabilities` 和 `async analyze(request) -> ModelAnalysis`；
-2. 用 `prompts.SYSTEM_PROMPT / build_user_prompt` 构造请求，再用 `parse_model_output` 解析；
-3. 把 HTTP 错误交给 `adapters/_http.raise_for_status`，它会映射成路由器认识的错误类型；
-4. 在 `factory.build_adapter` 里注册一个名字。
+```python
+from music_cognition.models import (
+    AudioModelAdapter, Capabilities, CostTier, ModelAnalysis, AnalysisRequest,
+    register_adapter, parse_model_output, SYSTEM_PROMPT, build_user_prompt,
+    RateLimited, AdapterTimeout, Unavailable, QuotaExceeded, PermanentError,
+    UnsupportedInput, InvalidResponse, ContentBlocked, NotConfigured,
+)
+
+class AgyProvider(AudioModelAdapter):
+    name = "agy"
+    model = "antigravity-cli"
+    reliability_prior = 0.7          # 置信度融合用的先验，可按离线评测调整
+
+    @property
+    def capabilities(self):
+        return Capabilities(max_duration_s=120, cost_tier=CostTier.FREE)
+
+    def is_configured(self):         # False → 路由器跳过（不计失败）
+        return shutil.which("agy") is not None
+
+    async def analyze(self, req: AnalysisRequest) -> ModelAnalysis:
+        song_id = req.source_ids.get("netease_id")   # 非文件来源；文件来源用 req.audio_path
+        ...                                           # 调用模型，失败时抛下面表里的错误
+        summary, claims, warnings = parse_model_output(raw_text)
+        return ModelAnalysis(self.name, self.model, claims, summary, raw_text, warnings=warnings)
+
+register_adapter("agy", AgyProvider)  # 在模块 import 时注册
+```
+
+启用方式：`MUSIC_ADAPTER_MODULES=music_cognition.native_analysis.provider`，
+`MUSIC_MODEL_CHAIN=agy,gemini,features_only`。`build_router()` 会先 import 这些模块，再按链构建。
+
+provider 只需遵守下面四条约定：
+
+| 约定 | 说明 |
+|---|---|
+| 输入 | `AnalysisRequest`：`audio_path` 或 `source_ids`；`segment_start_s/end_s` 表示只分析片段（路由器按片段长度检查 `max_duration_s`）；`duration_s` 用于提示词 |
+| 输出 | `ModelAnalysis`，`claims` 为 `Claim` 列表。可以直接用 `parse_model_output`，也可以自己构造；时间戳统一用**秒**，片段内的相对时间需要先加上 `segment_start_s` |
+| 错误 | 只抛 `errors.py` 里的类型。可重试的：`RateLimited`、`AdapterTimeout`、`Unavailable`、`InvalidResponse`；直接降级的：`QuotaExceeded`、`PermanentError`、`ContentBlocked`；跳过且不计入熔断的：`UnsupportedInput`、`NotConfigured`。其它异常也会被隔离，但会计入熔断 |
+| 费用 | 会产生费用的 provider 必须声明 `CostTier.PAID`，未设置 `MUSIC_ALLOW_PAID=1` 时不会被调用 |
+
+`register_adapter(name, factory, replace=False)` 中，factory 是无参可调用对象，构建路由器时才会调用。
+链里的名字会覆盖实例的 `name`，熔断、预算和日志都按这个名字计。
+另有 `unregister_adapter` 和 `registered_adapters()`。
 
 ## 3. 自动降级（`router.py`）
 
@@ -141,7 +181,7 @@ VPS 上的实际排查结论见第 3 项 PR #7（`docs/music/NATIVE_ANALYSIS.md`
 
 ```bash
 pip install pytest httpx
-python -m pytest tests/music_models -q      # 159 passed，约 0.4 s
+python -m pytest tests/music_models -q      # 166 passed，约 0.4 s
 ```
 
 - 全部离线：`conftest.py` 的 autouse fixture 封掉了 socket，测试期间任何真实网络请求都会直接报错；

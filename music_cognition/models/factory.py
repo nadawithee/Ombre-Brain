@@ -11,12 +11,21 @@
     MUSIC_BUDGET_STATE     预算计数文件路径（可选）
     MUSIC_MAX_HALLUCINATION 默认 0.5
     MUSIC_CROSS_CHECK      1 = 用第二个模型做一致性校验（多一次调用）
+    MUSIC_ADAPTER_MODULES  逗号分隔的模块名；构建前先 import，让外部 provider 自行注册
+                           例如 "music_cognition.native_analysis.provider"
+
+外部 provider 注册（例如第 3 项的 agy / Gemini 听歌模块）：
+
+    from music_cognition.models import register_adapter
+    register_adapter("agy", lambda: AntigravityAdapter(...))
+    # 之后 MUSIC_MODEL_CHAIN="agy,gemini,features_only" 即可
 """
 
 from __future__ import annotations
 
+import importlib
 import os
-from typing import Optional
+from typing import Callable, Optional
 
 from .adapters.base import AudioModelAdapter, CostTier
 from .adapters.features_only import FeaturesOnlyAdapter
@@ -38,17 +47,57 @@ def _budget(s: str) -> dict[str, int]:
     return out
 
 
+AdapterFactory = Callable[[], AudioModelAdapter]
+_REGISTRY: dict[str, AdapterFactory] = {}
+
+
+def register_adapter(name: str, factory: AdapterFactory, *, replace: bool = False) -> None:
+    """
+    注册一个 provider。factory 是无参可调用对象，返回 AudioModelAdapter 实例（构建路由器时才调用，
+    所以可以在 factory 里读环境变量）。重名时默认报错，replace=True 覆盖。
+    """
+    if not name or "," in name:
+        raise ValueError(f"invalid adapter name {name!r}")
+    if name in _REGISTRY and not replace:
+        raise ValueError(f"adapter '{name}' already registered (pass replace=True to override)")
+    _REGISTRY[name] = factory
+
+
+def unregister_adapter(name: str) -> None:
+    _REGISTRY.pop(name, None)
+
+
+def registered_adapters() -> list[str]:
+    return sorted(_REGISTRY)
+
+
+def load_adapter_modules(spec: Optional[str] = None) -> None:
+    """import MUSIC_ADAPTER_MODULES 中列出的模块，让它们在 import 时调用 register_adapter。"""
+    for mod in filter(None, (m.strip() for m in (spec if spec is not None else
+                                                os.environ.get("MUSIC_ADAPTER_MODULES", "")).split(","))):
+        importlib.import_module(mod)
+
+
 def build_adapter(name: str) -> AudioModelAdapter:
-    if name == "gemini":
-        return GeminiAudioAdapter(cost_tier=CostTier(os.environ.get("MUSIC_GEMINI_TIER", "free")))
-    if name == "openai_compat":
-        return OpenAICompatAudioAdapter(cost_tier=CostTier(os.environ.get("MUSIC_OAI_TIER", "paid")))
-    if name == "features_only":
-        return FeaturesOnlyAdapter()
-    raise ValueError(f"unknown adapter '{name}'")
+    try:
+        factory = _REGISTRY[name]
+    except KeyError:
+        raise ValueError(f"unknown adapter '{name}' (registered: {', '.join(registered_adapters())})") from None
+    adapter = factory()
+    if not isinstance(adapter, AudioModelAdapter):
+        raise TypeError(f"factory for '{name}' returned {type(adapter).__name__}, not AudioModelAdapter")
+    if adapter.name != name:
+        adapter.name = name   # 链里的名字就是熔断、预算、日志使用的名字
+    return adapter
+
+
+register_adapter("gemini", lambda: GeminiAudioAdapter(cost_tier=CostTier(os.environ.get("MUSIC_GEMINI_TIER", "free"))))
+register_adapter("openai_compat", lambda: OpenAICompatAudioAdapter(cost_tier=CostTier(os.environ.get("MUSIC_OAI_TIER", "paid"))))
+register_adapter("features_only", FeaturesOnlyAdapter)
 
 
 def build_router(env_chain: Optional[str] = None) -> ModelRouter:
+    load_adapter_modules()
     chain = env_chain or os.environ.get("MUSIC_MODEL_CHAIN", "gemini,openai_compat,features_only")
     adapters = [build_adapter(n.strip()) for n in chain.split(",") if n.strip()]
     cfg = RouterConfig(
