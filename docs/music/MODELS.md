@@ -140,9 +140,7 @@ logit(conf) = logit(适配器先验)
   - `producer.kind="model"` 的载荷只含 inferred 说法，`verification` 取值 consistent / contradicted / unverifiable；
   - `producer.kind="aesthetic"` 的载荷只含审美说法，`stance="unknown"`，grounding 写进 `evidence.note`；
   - 已用 brain_mcp 分支的 pydantic schema 实际校验通过（`test_brain_export.py`，brain_mcp 不在时自动跳过）。
-- **原生音频分析（3，PR #7）**：`native_bridge.verify_native_result(result.to_dict(), features)` 把第 3 项的 evidence
-  转成本层的 Claim，用完整特征再做一轮深度校验。上游已拒绝的条目会跳过；被证实时取较高的置信度，否则取较保守的那个。
-  两边只通过 JSON 形状对接，互不 import。
+- **原生音频分析（3，PR #7）**：以 provider 形式接入（`music_cognition.native_analysis.provider` 注册 `agy`），统一走本层的路由、幻觉检测和 brain_export。
 - **Telegram（7）**：用 `result.to_dict()` 展示三栏；`degraded=True` 或 `provider="features_only"` 时，应提示用户“模型不可用，只有客观检测结果”。
 
 ## 7. 配置（环境变量）
@@ -181,7 +179,7 @@ VPS 上的实际排查结论见第 3 项 PR #7（`docs/music/NATIVE_ANALYSIS.md`
 
 ```bash
 pip install pytest httpx
-python -m pytest tests/music_models -q      # 166 passed，约 0.4 s
+python -m pytest tests/music_models -q      # 163 passed，约 0.4 s
 ```
 
 - 全部离线：`conftest.py` 的 autouse fixture 封掉了 socket，测试期间任何真实网络请求都会直接报错；
