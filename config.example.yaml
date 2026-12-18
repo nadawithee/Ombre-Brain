@@ -94,3 +94,14 @@ wikilink:
   auto_top_k: 4
   min_keyword_len: 3
   exclude_keywords: []
+
+# --- Music cognition / 音乐感知模块（music_* 工具 + /api/music/*）---
+# Off by default. Also switchable with env OMBRE_MUSIC_ENABLED=1.
+# 默认关闭；也可用环境变量 OMBRE_MUSIC_ENABLED=1 开启。详见 docs/music/BRAIN_MCP.md
+music:
+  enabled: false
+  # db_path: ""                   # default {buckets_dir}/music.db (env OMBRE_MUSIC_DB)
+  embed_buckets: false            # true = embed music buckets (calls embedding API, may cost) / 会调用 embedding API
+  sync_on_ingest: true            # refresh the track's memory bucket on every ingest / 每次推送后刷新记忆桶
+  base_importance: 5
+  ai_producer_name: "claude"      # producer name stored on Claude's own aesthetic claims
