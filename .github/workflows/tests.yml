@@ -30,6 +30,9 @@ jobs:
       - name: Run local tests (no API key needed)
         run: python -m pytest tests/test_scoring.py tests/test_feel_flow.py tests/test_music_brain_mcp.py tests/test_music_aesthetics.py -v --asyncio-mode=auto
 
+      - name: Run music memory tests (offline, numpy only)
+        run: python -m pytest tests/test_music_memory.py -v
+
       - name: Run LLM quality tests
         if: env.OMBRE_API_KEY != ''
         env:
