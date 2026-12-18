@@ -21,6 +21,14 @@
 - `OMBRE_API_KEY` 也可在 `config.yaml` 的 `dehydration.api_key` / `embedding.api_key` 中设置，但**强烈建议**通过环境变量传入，避免密钥写入文件。
 - `OMBRE_DASHBOARD_PASSWORD` 设置后，Dashboard 的"修改密码"功能将被禁用（显示提示，建议直接修改环境变量）。未设置则密码存储在 `{buckets_dir}/.dashboard_auth.json`（SHA-256 + salt）。
 
+## 音乐感知模块 / Music cognition
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `OMBRE_MUSIC_ENABLED` | 未设置（跟随 `config.yaml` 的 `music.enabled`，默认关） | `1/true` 开启 `music_*` MCP 工具与 `/api/music/*` 路由 |
+| `OMBRE_MUSIC_DB` | `{buckets_dir}/music.db` | 音乐库 SQLite 路径。若 buckets_dir 在 iCloud/网盘同步目录里，建议改到本地盘 |
+| `OMBRE_MUSIC_TOKEN` | 未设置 | 分析 worker / Telegram Bot 调 `/api/music/*` 用的 Bearer token。**未设置时推送接口一律 503 关闭** |
+
 ## Webhook 推送格式 (`OMBRE_HOOK_URL`)
 
 设置 `OMBRE_HOOK_URL` 后，Ombre Brain 会在以下事件发生时**异步**（fire-and-forget，5 秒超时）`POST` JSON 到该 URL：
