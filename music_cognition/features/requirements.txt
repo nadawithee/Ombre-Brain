@@ -1,0 +1,19 @@
+# music_cognition.features — compute worker dependencies (NOT needed on the lightweight VPS)
+# pip install -r music_cognition/features/requirements.txt
+numpy>=1.24
+scipy>=1.10
+librosa>=0.10
+soundfile>=0.12
+soxr>=0.3
+
+# Optional: cross-check tempo/key, danceability (Linux/macOS wheels; ~40 MB)
+# essentia>=2.1b6.dev1110
+
+# Optional: whale-see style spectrogram PNG
+# pillow>=10.0
+
+# Optional: whale-listen style note transcription (basic-pitch). basic-pitch
+# currently installs cleanly only on Python <= 3.11; put it in its own venv and
+# point BASIC_PITCH_PYTHON at that venv's python. See README "音符转写".
+#   python3.11 -m venv /opt/basic-pitch
+#   /opt/basic-pitch/bin/pip install basic-pitch onnxruntime

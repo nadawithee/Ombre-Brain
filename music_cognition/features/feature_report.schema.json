@@ -1,0 +1,401 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ombre.music.features/v1",
+  "title": "Objective music feature report (实际检测结果)",
+  "type": "object",
+  "required": [
+    "schema",
+    "provenance",
+    "provenance_label",
+    "engine_version",
+    "source",
+    "params",
+    "extractors",
+    "global",
+    "cross_checks",
+    "beats",
+    "onsets",
+    "sections",
+    "events",
+    "timeline",
+    "warnings"
+  ],
+  "properties": {
+    "schema": {
+      "const": "ombre.music.features/v1"
+    },
+    "provenance": {
+      "const": "detected"
+    },
+    "provenance_label": {
+      "const": "实际检测结果"
+    },
+    "engine_version": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "offset_s",
+        "analyzed_duration_s",
+        "truncated",
+        "channels",
+        "analysis_sample_rate"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "file_duration_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "offset_s": {
+          "type": "number"
+        },
+        "analyzed_duration_s": {
+          "type": "number"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "channels": {
+          "type": "integer"
+        },
+        "analysis_sample_rate": {
+          "type": "integer"
+        }
+      }
+    },
+    "params": {
+      "type": "object"
+    },
+    "extractors": {
+      "type": "object",
+      "required": [
+        "engine",
+        "librosa"
+      ],
+      "properties": {
+        "engine": {
+          "type": "string"
+        },
+        "librosa": {
+          "type": "string"
+        },
+        "essentia": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "basic_pitch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "global": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/measurement"
+      }
+    },
+    "cross_checks": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "agreement"
+        ],
+        "properties": {
+          "agreement": {
+            "enum": [
+              "same",
+              "octave",
+              "dotted",
+              "triple",
+              "relative",
+              "parallel",
+              "fifth",
+              "different"
+            ]
+          }
+        }
+      }
+    },
+    "beats": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "onsets": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "label",
+          "mean_rms_db",
+          "mean_centroid_hz"
+        ],
+        "properties": {
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          },
+          "mean_rms_db": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "mean_centroid_hz": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "start"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "silence",
+              "loudest_frame",
+              "section_boundary"
+            ]
+          },
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          },
+          "value": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "timeline": {
+      "type": "object",
+      "properties": {
+        "window_s": {
+          "type": "number"
+        },
+        "frames": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "t",
+              "rms_db",
+              "centroid_hz",
+              "onset_strength",
+              "onsets",
+              "dominant_pitch_class",
+              "loudness_lufs"
+            ],
+            "properties": {
+              "t": {
+                "type": "number"
+              },
+              "rms_db": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "centroid_hz": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "onset_strength": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "onsets": {
+                "type": "integer"
+              },
+              "dominant_pitch_class": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "loudness_lufs": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "elapsed_s": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "notes": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "provenance",
+        "detector",
+        "model",
+        "notes",
+        "analysis"
+      ],
+      "properties": {
+        "provenance": {
+          "const": "detected"
+        },
+        "detector": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "pitch",
+              "note_name",
+              "start",
+              "end",
+              "duration",
+              "velocity"
+            ],
+            "properties": {
+              "pitch": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 127
+              },
+              "note_name": {
+                "type": "string"
+              },
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "duration": {
+                "type": "number"
+              },
+              "velocity": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "analysis": {
+          "type": "object",
+          "required": [
+            "total_notes"
+          ]
+        }
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "kind"
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "measurement": {
+      "type": "object",
+      "required": [
+        "unit",
+        "method"
+      ],
+      "properties": {
+        "value": {},
+        "unit": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "alternatives": {
+          "type": "array"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
