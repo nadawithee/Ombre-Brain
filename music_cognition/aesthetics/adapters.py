@@ -13,7 +13,7 @@ Two adapters are provided:
 
 ``from_model_analysis``
     For module 3 (native audio-understanding model). Input is the
-    model-agnostic JSON contract documented in docs/music_cognition/AESTHETICS.md:
+    model-agnostic JSON contract documented in docs/music/AESTHETICS.md:
     a list of ``{"descriptor", "value", "confidence", "t_start", "t_end", "note"}``
     items. Tagged ``inferred``.
 """

@@ -255,3 +255,87 @@ def test_tools_roundtrip(tmp_path):
     assert "【主观审美评价】" in out["text"]
     assert tools.submit_feedback("tg:1", 0.9, db_path=db)["feedback_id"] == 1
     assert tools.taste_profile(db_path=db)["feedback_total"] == 1
+
+
+# ------------------------------------------------- Ombre Brain contract (AnalysisIngest v1.0)
+from music_cognition.aesthetics.brain_bridge import judgment_to_ingest, observations_from_ingest, stance_from_rating
+
+EXTRACTOR_PAYLOAD = {
+    "schema_version": "1.0",
+    "analysis_id": "librosa:186016:v1",
+    "track": {"title": "Clair de Lune", "artist": "Debussy", "identifiers": {"netease": "186016", "sha256": "abc"}},
+    "producer": {"kind": "extractor", "name": "librosa", "version": "0.10.2"},
+    "segment": {"start_sec": 0, "end_sec": 120},
+    "features": {"dynamic_range_db": 15, "spectral_centroid_hz": 1500, "tempo_bpm": 66},
+    "claims": [{"kind": "detected", "statement": "动态范围 15 dB", "attribute": "dynamic_range_db", "value": 15},
+               {"kind": "detected", "statement": "调性 降D大调", "attribute": "key", "value": "Db major"}],
+}
+MODEL_PAYLOAD = {
+    "schema_version": "1.0",
+    "analysis_id": "gemini:186016:full:v1",
+    "track": {"identifiers": {"sha256": "abc"}},
+    "producer": {"kind": "model", "name": "gemini-2.5-pro", "version": "2026-06"},
+    "claims": [
+        {"kind": "inferred", "statement": "中段逐渐铺陈后释放", "attribute": "tension_arc", "value": 0.8,
+         "confidence": 0.7, "evidence": [{"start_sec": 62, "end_sec": 75, "note": "琶音"}]},
+        {"kind": "inferred", "statement": "情绪偏宁静", "attribute": "valence", "value": 0.62, "confidence": 0.6},
+        {"kind": "inferred", "statement": "瞎说", "attribute": "energy", "value": 0.9, "verification": "contradicted"},
+        {"kind": "inferred", "statement": "texture words only", "attribute": "texture"},
+    ],
+}
+
+
+def test_brain_ingest_resolves_identifiers_and_layers(tmp_path):
+    db = str(tmp_path / "brain.db")
+    r1 = tools.ingest_brain_payload(EXTRACTOR_PAYLOAD, db_path=db)
+    r2 = tools.ingest_brain_payload(MODEL_PAYLOAD, db_path=db)
+    assert r1["track_id"] == r2["track_id"] == "netease:186016"   # sha256 matched the same track
+    assert r1["ignored_feature_keys"] == ["tempo_bpm"]
+    assert len(r2["skipped_claims"]) == 2                          # contradicted + non-numeric
+    obs = tools.get_engine(db).store.get_observations("netease:186016")
+    by_layer = {o.layer.value for o in obs}
+    assert by_layer == {"detected", "inferred"}
+    arc = [o for o in obs if o.descriptor == "tension_arc"][0]
+    assert (arc.t_start, arc.t_end, arc.source) == (62, 75, "gemini-2.5-pro")
+    assert all(o.t_start == 0 and o.t_end == 120 for o in obs if o.extra.get("raw_key"))
+
+
+def test_brain_ingest_never_uses_aesthetic_or_human_as_evidence():
+    for kind in ("aesthetic", "human"):
+        obs, notes = observations_from_ingest({
+            "track": {"title": "x"}, "producer": {"kind": kind, "name": "someone"},
+            "claims": [{"kind": "aesthetic", "statement": "great", "attribute": "valence", "value": 1.0}]})
+        assert obs == [] and "ignored" in notes
+
+
+def test_stance_from_rating():
+    assert stance_from_rating(0.7, None) == "independent"
+    assert stance_from_rating(0.7, 0.75) == "agree"
+    assert stance_from_rating(0.7, 0.1) == "disagree"
+
+
+def test_export_for_brain_shape(tmp_path):
+    db = str(tmp_path / "exp.db")
+    tools.ingest_brain_payload(EXTRACTOR_PAYLOAD, db_path=db)
+    tools.ingest_brain_payload(MODEL_PAYLOAD, db_path=db)
+    out = tools.export_for_brain("netease:186016", db_path=db)
+    assert out["schema_version"] == "1.0"
+    assert out["producer"]["kind"] == "aesthetic"
+    assert out["track"]["identifiers"] == {"netease": "186016", "sha256": "abc"}
+    assert out["analysis_id"] == "aesthetic:netease:186016:v1"
+    assert all(c["kind"] == "aesthetic" and c["stance"] == "independent" for c in out["claims"])
+    assert out["claims"][0]["attribute"] == "aesthetic.overall"
+    assert any(c["attribute"] == "valence" for c in out["claims"])
+    assert any(e.get("start_sec") == 62 for c in out["claims"] for e in c["evidence"])
+    tools.submit_feedback("netease:186016", 0.0, db_path=db)
+    out2 = tools.export_for_brain("netease:186016", db_path=db)
+    assert out2["claims"][0]["stance"] in ("disagree", "independent")
+
+
+def test_export_validates_against_brain_schema(tmp_path):
+    schema = pytest.importorskip("music_cognition.brain_mcp.schema")
+    db = str(tmp_path / "val.db")
+    tools.ingest_brain_payload(EXTRACTOR_PAYLOAD, db_path=db)
+    tools.ingest_brain_payload(MODEL_PAYLOAD, db_path=db)
+    schema.AnalysisIngest.model_validate(tools.export_for_brain("netease:186016", db_path=db))
+    schema.AnalysisIngest.model_validate(EXTRACTOR_PAYLOAD)

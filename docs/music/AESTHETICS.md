@@ -94,6 +94,22 @@ tools.taste_profile()
 - **模块 7（Telegram）**：用户的 👍/👎 或 1–5 星映射为 0..1 后调用 `submit_feedback`；展示用 `evaluate_track(..., as_text=True)["text"]`。
 - **模块 8（MCP）**：建议暴露 `music_evaluate`、`music_feedback`、`music_taste_profile` 三个工具，直接转发到上面的函数。
 
+## 7.1 与 Ombre Brain 契约对齐（`AnalysisIngest` v1.0，见 `docs/music/BRAIN_MCP.md` 第 8 节）
+
+本模块不导入 `brain_mcp`（保持零第三方依赖），只读写符合契约的 dict；装了 `brain_mcp` 时测试会用真实的 pydantic 模型校验输出。代码在 `music_cognition/aesthetics/brain_bridge.py`。
+
+**输入**：`tools.ingest_brain_payload(payload)` 直接吃 worker 推给 `/api/music/ingest` 的同一份载荷。
+- `producer.kind="extractor"` → `detected` 观测（来自 `features` 和数值型 `detected` claim，`segment` 作为时间范围）。
+- `producer.kind="model"` → `inferred` 观测（取第一个带时间戳的 `evidence` 作为时间段，`statement` 作为说明）。
+- `producer.kind="aesthetic"/"human"` → **忽略**：别人的审美永远不是关于音乐本身的证据。
+- `verification="contradicted"` 的 claim 直接丢弃；没有数值映射的 claim（如 `key`、文字型 `texture`）在 `skipped_claims` 里返回。
+- 曲目身份：`identifiers`（`netease` / `sha256` / `chromaprint` / `isrc` / `telegram_file_unique_id`）任一命中即为同一曲目，新 identifier 自动挂上；本地 `track_id` 按 `netease > isrc > chromaprint > sha256` 生成，如 `netease:186016`。
+
+**输出**：`tools.export_for_brain(track_id)` 生成 `producer.kind="aesthetic"`、`name="ombre-aesthetics"`、`version="taste-vN"` 的载荷；`tools.push_judgment(track_id)` 用 `OMBRE_BRAIN_URL` + `OMBRE_MUSIC_TOKEN` POST 到 `/api/music/ingest`（只在显式调用时发送）。
+- `analysis_id = aesthetic:<track_id>:v<审美版本>`：同一审美版本重评会幂等覆盖，审美演化后会留下新记录。
+- claims：`aesthetic.overall`（总分）、每条理由一条 `aesthetic.<价值名>`、以及我听到的 `valence` / `arousal`（供记忆桶情感坐标使用）。每条 evidence 带 `feature`、`value`、时间戳和【实测/模型推断·来源】说明。
+- `stance`：判断时不看用户评分；导出时才读该曲最新评分来填写：无评分为 `independent`，差距 ≤0.15 为 `agree`，≥0.35 为 `disagree`。这样 `music_judge` 的“是否在附和”提醒能看到真实分布。
+
 ## 8. 部署
 
 - 数据库路径：环境变量 `OMBRE_AESTHETICS_DB`（默认 `./data/music_aesthetics.db`），放在持久卷里。

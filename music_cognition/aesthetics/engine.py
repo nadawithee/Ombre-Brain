@@ -1,6 +1,6 @@
 """AestheticEngine: forms, stores and evolves an independent musical taste.
 
-Design rules (see docs/music_cognition/AESTHETICS.md):
+Design rules (see docs/music/AESTHETICS.md):
 
 1. Blind-first. ``evaluate`` never reads user feedback. The judgment is
    stored before any user reaction can be attached to it.

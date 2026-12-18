@@ -111,3 +111,15 @@ CREATE TABLE IF NOT EXISTS taste_versions (
     state_json  TEXT NOT NULL,
     report_json TEXT NOT NULL DEFAULT '{}'
 );
+
+-- External identifiers (Ombre Brain contract: netease / sha256 / chromaprint /
+-- isrc / telegram_file_unique_id). Any match resolves to the same track.
+CREATE TABLE IF NOT EXISTS track_identifiers (
+    scheme   TEXT NOT NULL,
+    value    TEXT NOT NULL,
+    track_id TEXT NOT NULL REFERENCES tracks(track_id),
+    PRIMARY KEY (scheme, value)
+);
+
+-- Latest user rating per track is read only when *exporting* a judgment
+-- (to fill the contract's `stance`), never when forming it.

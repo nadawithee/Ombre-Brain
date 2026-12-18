@@ -1,6 +1,1 @@
-"""Ombre Musical Cognition Engine.
-
-Sub-packages are independent modules; each one owns its own storage and
-exposes a small JSON-friendly API so that the Telegram bot and the
-Ombre Brain MCP server can call them without importing heavy audio deps.
-"""
+"""Ombre Musical Cognition Engine. Shared namespace: each subpackage (acquisition, features, models, brain_mcp, ...) is owned by its own workstream."""

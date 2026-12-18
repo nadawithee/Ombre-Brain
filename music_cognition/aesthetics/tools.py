@@ -11,6 +11,7 @@ import os
 from typing import Any, Optional
 
 from .adapters import from_model_analysis, from_signal_features
+from .brain_bridge import clean_identifiers, judgment_to_ingest, mint_track_id, observations_from_ingest, post_to_brain
 from .engine import AestheticEngine
 from .report import format_judgment_text
 
@@ -68,3 +69,53 @@ def reflect(reason: str = "scheduled", db_path: Optional[str] = None) -> dict[st
 
 def taste_profile(db_path: Optional[str] = None) -> dict[str, Any]:
     return get_engine(db_path).taste_profile()
+
+
+# ---------------------------------------------------------------- Ombre Brain contract
+def resolve_track(track: dict[str, Any], db_path: Optional[str] = None) -> str:
+    """Map an AnalysisIngest ``track`` ref to a local track_id (any identifier match wins)."""
+    eng = get_engine(db_path)
+    ids = clean_identifiers(track.get("identifiers"))
+    track_id = eng.store.resolve_identifiers(ids) or mint_track_id(track)
+    eng.store.ensure_track(track_id, track.get("title", ""), track.get("artist", ""))
+    eng.store.add_identifiers(track_id, ids)
+    return track_id
+
+
+def ingest_brain_payload(payload: dict[str, Any], db_path: Optional[str] = None) -> dict[str, Any]:
+    """Consume an ``AnalysisIngest`` v1.0 dict (the same body workers POST to Ombre Brain)."""
+    eng = get_engine(db_path)
+    track_id = resolve_track(payload["track"], db_path)
+    obs, notes = observations_from_ingest(payload)
+    res = eng.ingest(track_id, obs) if obs else {"stored": 0, "conflicts": [], "source_trust": {}}
+    res.update(notes)
+    res["track_id"] = track_id
+    return res
+
+
+def export_for_brain(track_id: str, evaluate: bool = True, db_path: Optional[str] = None,
+                     result: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    """Build the ``producer.kind="aesthetic"`` AnalysisIngest for a track.
+
+    The user's latest rating is read *after* the judgment exists, only to fill
+    the contract's ``stance`` field.
+    """
+    eng = get_engine(db_path)
+    if result is None:
+        result = eng.evaluate(track_id) if evaluate else None
+    if result is None:
+        raise ValueError("nothing to export")
+    t = eng.store.get_track(track_id) or {}
+    ref = {"title": t.get("title", ""), "artist": t.get("artist", ""),
+           "identifiers": eng.store.get_identifiers(track_id)}
+    return judgment_to_ingest(result, ref, eng.store.latest_rating(track_id))
+
+
+def push_judgment(track_id: str, base_url: Optional[str] = None, token: Optional[str] = None,
+                  db_path: Optional[str] = None) -> dict[str, Any]:
+    """Evaluate and POST to Ombre Brain. Needs OMBRE_BRAIN_URL and OMBRE_MUSIC_TOKEN."""
+    base_url = base_url or os.environ.get("OMBRE_BRAIN_URL", "")
+    token = token or os.environ.get("OMBRE_MUSIC_TOKEN", "")
+    if not base_url or not token:
+        raise RuntimeError("OMBRE_BRAIN_URL and OMBRE_MUSIC_TOKEN must be set")
+    return post_to_brain(export_for_brain(track_id, db_path=db_path), base_url, token)

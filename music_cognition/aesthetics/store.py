@@ -60,6 +60,33 @@ class AestheticStore:
         r = self.conn.execute("SELECT * FROM tracks WHERE track_id=?", (track_id,)).fetchone()
         return dict(r) if r else None
 
+    # ---- identifiers --------------------------------------------------------
+    def resolve_identifiers(self, identifiers: dict[str, str]) -> Optional[str]:
+        for scheme, value in identifiers.items():
+            r = self.conn.execute(
+                "SELECT track_id FROM track_identifiers WHERE scheme=? AND value=?", (scheme, value)
+            ).fetchone()
+            if r:
+                return r["track_id"]
+        return None
+
+    def add_identifiers(self, track_id: str, identifiers: dict[str, str]) -> None:
+        self.conn.executemany(
+            "INSERT OR IGNORE INTO track_identifiers(scheme, value, track_id) VALUES (?,?,?)",
+            [(k, v, track_id) for k, v in identifiers.items()],
+        )
+        self.conn.commit()
+
+    def get_identifiers(self, track_id: str) -> dict[str, str]:
+        return {r["scheme"]: r["value"] for r in self.conn.execute(
+            "SELECT scheme, value FROM track_identifiers WHERE track_id=?", (track_id,))}
+
+    def latest_rating(self, track_id: str) -> Optional[float]:
+        r = self.conn.execute(
+            "SELECT rating FROM user_feedback WHERE track_id=? ORDER BY id DESC LIMIT 1", (track_id,)
+        ).fetchone()
+        return r["rating"] if r else None
+
     # ---- observations -----------------------------------------------------
     def add_observations(self, track_id: str, obs: Iterable[Observation]) -> int:
         rows = [
