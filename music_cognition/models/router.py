@@ -132,7 +132,10 @@ class ModelRouter:
             return "circuit_open"
         if not self.budget.allow(a.name):
             return "daily_budget_exhausted"
-        dur = req.duration_s or (req.features.duration_s if req.features else None)
+        if req.segment_start_s is not None and req.segment_end_s is not None:
+            dur = req.segment_end_s - req.segment_start_s   # 只分析片段时按片段长度判断
+        else:
+            dur = req.duration_s or (req.features.duration_s if req.features else None)
         if caps.max_duration_s and dur and dur > caps.max_duration_s:
             return f"audio_too_long({dur:.0f}s>{caps.max_duration_s:.0f}s)"
         if caps.max_bytes and caps.native_audio:

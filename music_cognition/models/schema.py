@@ -156,6 +156,8 @@ class AnalysisRequest:
     language: str = "zh"
     extra_instructions: Optional[str] = None
     request_id: Optional[str] = None
+    # 非文件来源的 provider 用（如 agy 按网易云 song_id 听歌）：{"netease_id": "186016"}
+    source_ids: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_asset(cls, asset: Any, features: Optional["ObjectiveFeatures"] = None, **kw) -> "AnalysisRequest":

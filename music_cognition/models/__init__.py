@@ -13,8 +13,13 @@ from .adapters.gemini import GeminiAudioAdapter
 from .adapters.mock import MockAudioAdapter
 from .adapters.openai_compat import OpenAICompatAudioAdapter
 from .confidence import ConfidenceScorer
-from .errors import AdapterError, AllAdaptersFailed
-from .factory import build_router
+from .errors import (
+    AdapterError, AdapterTimeout, AllAdaptersFailed, ContentBlocked, InvalidResponse, NotConfigured,
+    PermanentError, QuotaExceeded, RateLimited, Unavailable, UnsupportedInput,
+)
+from .parsing import parse_model_output
+from .prompts import SYSTEM_PROMPT, build_user_prompt
+from .factory import build_adapter, build_router, register_adapter, registered_adapters, unregister_adapter
 from .hallucination import HallucinationDetector
 from .router import ModelRouter, RouterConfig
 from .schema import (
