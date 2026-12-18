@@ -256,3 +256,32 @@ def test_cli_end_to_end(tmp_path, songs, capsys):
     assert cli_main(["--data", data, "identify", str(clip)]) == 0
     hits = json.loads(capsys.readouterr().out)
     assert hits[0]["title"] == "Clip" and abs(hits[0]["offset_s"] - 12.0) < 0.2
+
+
+# ------------------------------------------------------------------
+# Ombre Brain bridge (AnalysisIngest v1.0, docs/music/BRAIN_MCP.md)
+# ------------------------------------------------------------------
+
+def test_brain_ingest_payload(store, songs):
+    from music_cognition.memory.brain_bridge import to_analysis_ingest
+    full = store.ingest_packet(analyze_samples(songs[0]), RecordingMeta(title="Full", artist="X",
+                                                                         source="netease", source_ref="186016"))
+    store.ingest_packet(analyze_samples(songs[1]), RecordingMeta(title="Other"))
+    ex = store.ingest_packet(analyze_samples(songs[0][SR * 5:SR * 20]), RecordingMeta(source="telegram",
+                                                                                       source_ref="AgADx"))
+    store.add_observation(ex.recording_id, "inferred", "mood", "calm", source="some-model", confidence=0.5)
+
+    p = to_analysis_ingest(store, ex.recording_id)
+    assert p["schema_version"] == "1.0" and p["producer"]["kind"] == "extractor"
+    assert p["track"]["identifiers"]["telegram_file_unique_id"] == "AgADx"
+    assert {c["kind"] for c in p["claims"]} == {"detected"}          # never re-pushes others' inferences
+    exc = [c for c in p["claims"] if c["attribute"] == "excerpt_of"]
+    assert exc and exc[0]["value"]["identifiers"]["netease"] == "186016"
+    assert to_analysis_ingest(store, ex.recording_id)["analysis_id"] == p["analysis_id"]   # idempotent id
+    json.dumps(p)
+
+    try:    # validate against the brain_mcp contract when that module is present
+        from music_cognition.brain_mcp.schema import AnalysisIngest
+    except ImportError:
+        return
+    AnalysisIngest.model_validate(p)

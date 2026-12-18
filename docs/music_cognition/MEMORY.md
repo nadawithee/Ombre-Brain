@@ -133,7 +133,7 @@ python -m music_cognition.memory --data /data/music stats
 | 4 审美 | 主观评价写 `kind="aesthetic"`；需要“这首以前听过吗 / 像什么”时调用 `recall` / `similar`。 |
 | 6 版本比较 | `works` + `versions_of(rid)` 给出同一作品的其他录音；比较结果用 `link_recordings(a, b, "live"/"cover"/…, kind="inferred")` 写回。 |
 | 7 Telegram | 收到音频先 `identify`：命中就直接 `recall`，省掉重复分析；网易云 2 分钟试听入库后会自动以 `excerpt` 关联到完整录音。 |
-| 8 Ombre MCP | `recall` / `ombre_payload` 返回纯 JSON；写入桶后用 `set_ombre_bucket(memory_id, bucket_id)` 记下对应关系。 |
+| 8 Ombre MCP | `brain_bridge.to_analysis_ingest(store, rid)` 生成 `AnalysisIngest` v1.0（见 `docs/music/BRAIN_MCP.md`），`push_analysis(payload, url, token)` 推到 `POST /api/music/ingest`。只推本模块自己的 `detected` 结论：客观描述、指纹关系（`excerpt_of` / `same_audio_as`）、客观相似（`similar_to`）。`track.identifiers` 含 `sha256`（文件）、`pcm_sha256`、`music_memory`（录音 UUID）、`netease` / `telegram_file_unique_id`。`analysis_id` 按录音 + 算法固定，重复推送即覆盖。`recall` / `ombre_payload` 也可直接用。 |
 | 9 置信度与幻觉检测 | 指纹匹配的 `confidence` 是相对次优候选的区分度；可用 `detected` 观察交叉验证模型的 `inferred` 结论（例如模型说的时长或速度）。 |
 
 ## 10. 局限
