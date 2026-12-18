@@ -1,0 +1,66 @@
+# ============================================================
+# Ombre Music — 低内存 VPS 编排（只放轻量服务）
+#
+# 在仓库根目录执行：
+#   cp deploy/music/.env.example deploy/music/.env   # 填写令牌
+#   docker compose -f deploy/music/docker-compose.vps.yml --env-file deploy/music/.env up -d --build
+#
+# 内存预算（1 GB VPS）：见 deploy/music/README.md「内存预算」
+# 计算密集 worker 不在这里，见 docker-compose.worker.yml
+# ============================================================
+
+x-logging: &small-logs
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "2"
+
+services:
+  music-gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/music/Dockerfile.gateway
+    image: ombre-music-gateway:local
+    container_name: ombre-music-gateway
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MUSIC_DATA_DIR: /data/music
+    # 只监听本机回环；公网访问走现有的 Cloudflare Tunnel / 反向代理
+    ports:
+      - "127.0.0.1:${MUSIC_GATEWAY_PORT:-8100}:8100"
+    volumes:
+      # 命名卷：自动继承镜像内目录属主（容器以非 root uid 10001 运行）
+      - music-data:/data/music
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    mem_limit: 128m
+    memswap_limit: 192m
+    mem_reservation: 48m
+    cpus: 0.5
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging: *small-logs
+
+  # ----------------------------------------------------------
+  # Telegram Bot（由 Telegram 任务队列模块提供镜像）
+  # 它只做「收文件 → POST /v1/jobs → 轮询进度 → 回消息」，
+  # 不解码音频，所以也按轻量服务限额。启用：--profile bot
+  # ----------------------------------------------------------
+  # telegram-bot:
+  #   profiles: ["bot"]
+  #   image: ombre-music-telegram:local
+  #   restart: unless-stopped
+  #   env_file: .env
+  #   environment:
+  #     MUSIC_GATEWAY_URL: http://music-gateway:8100
+  #   depends_on: [music-gateway]
+  #   mem_limit: 96m
+  #   cpus: 0.3
+  #   logging: *small-logs
+
+volumes:
+  music-data:

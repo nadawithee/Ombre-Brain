@@ -19,3 +19,7 @@ data/
 tests/integration/
 tests/regression/
 tests/unit/
+
+# music deploy
+deploy/music/models/
+deploy/music/data/

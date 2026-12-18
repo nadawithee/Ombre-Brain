@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+# ============================================================
+# Ombre Music Gateway — 低内存 VPS 用的轻量网关镜像
+# 构建（在仓库根目录）：
+#   docker build -f deploy/music/Dockerfile.gateway -t ombre-music-gateway .
+# 实测：镜像 ~190 MB，空闲 RSS ~35-45 MB（见 deploy/music/README.md）
+# ============================================================
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    # glibc 默认每线程一个 arena，小内存机器上浪费明显
+    MALLOC_ARENA_MAX=2 \
+    MUSIC_DATA_DIR=/data/music \
+    MUSIC_GATEWAY_PORT=8100
+
+WORKDIR /app
+COPY deploy/music/requirements-gateway.txt /tmp/req.txt
+# 可选：公司/代理网络下用 --secret id=pip_ca,src=/path/ca.crt 提供 CA，不会写进镜像
+RUN --mount=type=secret,id=pip_ca,required=false \
+    if [ -s /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi \
+ && pip install -r /tmp/req.txt && rm /tmp/req.txt \
+ && useradd --create-home --uid 10001 music \
+ && mkdir -p /data/music && chown -R music:music /data
+
+# 只拷贝运行时包，不拷贝分析模块，从根上避免重依赖被 import
+COPY music_cognition/__init__.py music_cognition/__init__.py
+COPY music_cognition/runtime music_cognition/runtime
+
+USER music
+VOLUME ["/data/music"]
+EXPOSE 8100
+
+HEALTHCHECK --interval=60s --timeout=5s --start-period=10s --retries=3 \
+  CMD python -c "import urllib.request,os;urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('MUSIC_GATEWAY_PORT','8100')+'/healthz',timeout=4)" || exit 1
+
+CMD ["python", "-m", "music_cognition.runtime.gateway_app"]

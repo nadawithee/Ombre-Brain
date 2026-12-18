@@ -1,0 +1,1 @@
+"""Ombre Musical Cognition Engine."""

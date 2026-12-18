@@ -1,0 +1,9 @@
+# 计算 worker：只部署在算力机器上，绝不上低内存 VPS
+httpx>=0.27,<1.0
+numpy>=1.24
+scipy>=1.10
+soundfile>=0.12
+librosa>=0.10
+# 以下由对应模块按需启用（体积大，见 README「可选依赖」）
+# essentia>=2.1b6.dev1110      # 构建参数 INSTALL_ESSENTIA=1
+# onnxruntime>=1.17            # whale-listen / basic-pitch ONNX，构建参数 INSTALL_ONNX=1
