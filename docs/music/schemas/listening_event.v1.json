@@ -1,0 +1,121 @@
+{
+  "$defs": {
+    "TrackRef": {
+      "additionalProperties": false,
+      "description": "How a producer identifies a recording. Any identifier that matches an\nexisting track resolves to it; otherwise a new track is created.\n生产者如何指认一段录音。任一 identifier 命中即复用已有曲目。\nidentifiers 例：{\"netease\": \"186016\", \"sha256\": \"...\", \"chromaprint\": \"...\", \"isrc\": \"...\"}",
+      "properties": {
+        "title": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Title",
+          "type": "string"
+        },
+        "artist": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Artist",
+          "type": "string"
+        },
+        "album": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Album",
+          "type": "string"
+        },
+        "duration_sec": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Sec"
+        },
+        "version_label": {
+          "default": "",
+          "description": "distinguishes performances of the same work, e.g. 'Gould 1981', 'Live at Budokan'",
+          "maxLength": 200,
+          "title": "Version Label",
+          "type": "string"
+        },
+        "work_key": {
+          "default": "",
+          "description": "groups different performances of one work; defaults to normalized artist|title",
+          "maxLength": 300,
+          "title": "Work Key",
+          "type": "string"
+        },
+        "identifiers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Identifiers",
+          "type": "object"
+        }
+      },
+      "title": "TrackRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One time the user (and/or Claude) listened to a track.\n一次聆听事件（来自 Telegram、网易云推送等）。",
+  "properties": {
+    "track": {
+      "$ref": "#/$defs/TrackRef"
+    },
+    "source": {
+      "default": "",
+      "description": "telegram / netease / manual ...",
+      "maxLength": 60,
+      "title": "Source",
+      "type": "string"
+    },
+    "context": {
+      "default": "",
+      "maxLength": 1000,
+      "title": "Context",
+      "type": "string"
+    },
+    "user_reaction": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "User Reaction",
+      "type": "string"
+    },
+    "listened_sec": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Listened Sec"
+    },
+    "listened_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Listened At"
+    }
+  },
+  "required": [
+    "track"
+  ],
+  "title": "ListeningEventIn",
+  "type": "object"
+}
