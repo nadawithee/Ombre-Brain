@@ -1,0 +1,41 @@
+# ============================================================
+# Ombre Music — 计算 worker 编排（家里电脑 / 临时算力主机）
+#
+# worker 只发出站请求到 MUSIC_GATEWAY_URL，不需要开放端口。
+# 在仓库根目录执行：
+#   docker compose -f deploy/music/docker-compose.worker.yml --env-file deploy/music/.env up -d --build
+# 多开：
+#   docker compose -f deploy/music/docker-compose.worker.yml --env-file deploy/music/.env up -d --scale music-worker=2
+# ============================================================
+
+services:
+  music-worker:
+    build:
+      context: ../..
+      dockerfile: deploy/music/Dockerfile.worker
+      args:
+        INSTALL_ESSENTIA: ${INSTALL_ESSENTIA:-0}
+        INSTALL_ONNX: ${INSTALL_ONNX:-0}
+        INSTALL_FFMPEG: ${INSTALL_FFMPEG:-1}
+    image: ombre-music-worker:local
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      # 模型权重放宿主机，换模型无需重建镜像，也不影响审美/记忆数据库
+      - ./models:/models:ro
+      - worker-cache:/work
+    mem_limit: ${WORKER_MEM_LIMIT:-3g}
+    cpus: ${WORKER_CPUS:-2.0}
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    # 给 worker 足够时间把正在跑的任务标记为可重试
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  worker-cache:

@@ -1,0 +1,54 @@
+# syntax=docker/dockerfile:1
+# ============================================================
+# Ombre Music Worker — 计算密集 worker 镜像（不要部署到低内存 VPS）
+# 构建（在仓库根目录）：
+#   docker build -f deploy/music/Dockerfile.worker -t ombre-music-worker .
+#   # 可选：带 Essentia / ONNX（whale-listen、basic-pitch）
+#   docker build -f deploy/music/Dockerfile.worker \
+#       --build-arg INSTALL_ESSENTIA=1 --build-arg INSTALL_ONNX=1 -t ombre-music-worker:full .
+# ============================================================
+FROM python:3.12-slim
+
+ARG INSTALL_ESSENTIA=0
+ARG INSTALL_ONNX=0
+# ffmpeg 用于 m4a/aac/网易云等格式解码；只处理 wav/flac/mp3 时可设 0 省 ~250 MB
+ARG INSTALL_FFMPEG=1
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    MALLOC_ARENA_MAX=2 \
+    # 限制 BLAS/OpenMP 线程，避免一个任务吃满所有核
+    OMP_NUM_THREADS=2 \
+    OPENBLAS_NUM_THREADS=2 \
+    MKL_NUM_THREADS=2 \
+    NUMBA_CACHE_DIR=/tmp/numba \
+    MUSIC_WORKER_DIR=/work
+
+RUN if [ "$INSTALL_FFMPEG" = "1" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends ffmpeg libsndfile1 \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
+
+WORKDIR /app
+COPY deploy/music/requirements-worker.txt /tmp/req.txt
+# 可选：公司/代理网络下用 --secret id=pip_ca,src=/path/ca.crt 提供 CA，不会写进镜像
+RUN --mount=type=secret,id=pip_ca,required=false \
+    if [ -s /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi \
+ && pip install -r /tmp/req.txt \
+ && if [ "$INSTALL_ESSENTIA" = "1" ]; then pip install "essentia>=2.1b6.dev1110"; fi \
+ && if [ "$INSTALL_ONNX" = "1" ]; then pip install "onnxruntime>=1.17"; fi \
+ && rm /tmp/req.txt \
+ && useradd --create-home --uid 10001 music \
+ && mkdir -p /work /models && chown -R music:music /work /models
+
+# 整个 music_cognition 包都放进来：分析模块由 MUSIC_WORKER_HANDLER 选择
+COPY music_cognition music_cognition
+
+USER music
+# /models 挂载模型权重（basic-pitch ONNX 等），不打进镜像，换模型不需要重建镜像
+VOLUME ["/work", "/models"]
+
+CMD ["python", "-m", "music_cognition.runtime.worker"]

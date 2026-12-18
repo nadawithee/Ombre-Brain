@@ -1,0 +1,15 @@
+# 构建上下文排除：密钥、数据、模型权重、测试与 VCS
+.git
+.github
+.claude
+**/__pycache__
+**/*.pyc
+.env
+**/.env
+buckets/
+data/
+backup_*/
+tests/
+deploy/music/models/
+deploy/music/data/
+*.log

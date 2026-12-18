@@ -1,0 +1,5 @@
+# VPS 网关：只允许轻量依赖（总常驻内存目标 < 60 MB）
+# 禁止在这里加入 librosa / essentia / numpy / torch / onnxruntime 等
+starlette>=0.37,<1.0
+uvicorn>=0.29,<1.0
+httpx>=0.27,<1.0
