@@ -100,6 +100,9 @@ logit(conf) = logit(适配器先验)
   - `producer.kind="model"` 的载荷只含 inferred 说法，`verification` 取值 consistent / contradicted / unverifiable；
   - `producer.kind="aesthetic"` 的载荷只含审美说法，`stance="unknown"`，grounding 写进 `evidence.note`；
   - 已用 brain_mcp 分支的 pydantic schema 实际校验通过（`test_brain_export.py`，brain_mcp 不在时自动跳过）。
+- **原生音频分析（3，PR #7）**：`native_bridge.verify_native_result(result.to_dict(), features)` 把第 3 项的 evidence
+  转成本层的 Claim，用完整特征再做一轮深度校验。上游已拒绝的条目会跳过；被证实时取较高的置信度，否则取较保守的那个。
+  两边只通过 JSON 形状对接，互不 import。
 - **Telegram（7）**：用 `result.to_dict()` 展示三栏；`degraded=True` 或 `provider="features_only"` 时，应提示用户“模型不可用，只有客观检测结果”。
 
 ## 7. 配置（环境变量）
@@ -117,10 +120,13 @@ logit(conf) = logit(适配器先验)
 | `MUSIC_MAX_HALLUCINATION` | `0.5` | 触发质量降级的幻觉率 |
 | `MUSIC_CROSS_CHECK` | `0` | 设为 1 时多调用一次模型做一致性校验 |
 
-## 8. 旧 Gemini 音频分析失败的排查清单
+## 8. 旧 Gemini 音频分析失败的原因
 
-旧代码在 VPS 上，本 PR 没有登录生产服务器。下面是 Gemini 音频调用最常见的失败原因，新适配器都已处理。
-排查旧代码时可以逐条对照：
+VPS 上的实际排查结论见第 3 项 PR #7（`docs/music/NATIVE_ANALYSIS.md` 第 0 节）：用户直接发来的音频文件只经过语音转写，
+从来没有被模型“听”过；另外错误全部压成 `listen_failed`，最长只能听 90 秒。本层的路由器保留了每次尝试的错误类型
+（`attempts[].error_type`），失败原因可以追溯。
+
+本 PR 没有登录生产服务器。除此之外，Gemini 音频调用还有下面这些常见坑，新适配器都已处理：
 
 1. 内联音频超过约 20 MB 的请求上限 → 应改走 Files API（新代码超过 18 MB 自动切换）；
 2. Files API 上传后文件还在 `PROCESSING` 就发起生成 → 应轮询到 `ACTIVE`；
@@ -135,7 +141,7 @@ logit(conf) = logit(适配器先验)
 
 ```bash
 pip install pytest httpx
-python -m pytest tests/music_models -q      # 156 passed，约 0.3 s
+python -m pytest tests/music_models -q      # 159 passed，约 0.4 s
 ```
 
 - 全部离线：`conftest.py` 的 autouse fixture 封掉了 socket，测试期间任何真实网络请求都会直接报错；
