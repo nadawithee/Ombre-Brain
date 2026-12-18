@@ -112,6 +112,22 @@ mcp = FastMCP(
     port=OMBRE_PORT,
 )
 
+# --- Optional: music cognition module (music_* tools + /api/music/*) ---
+# --- 可选：音乐感知模块。config.yaml music.enabled 或 OMBRE_MUSIC_ENABLED=1 开启 ---
+# Failure here must never take the memory server down.
+# 这里出错绝不能拖垮记忆服务本身。
+music_service = None
+try:
+    from music_cognition.brain_mcp.service import music_settings, build_service_from_config
+    if music_settings(config)["enabled"]:
+        from music_cognition.brain_mcp.tools import register as _register_music
+        music_service = build_service_from_config(config, bucket_mgr, embedding_engine)
+        _register_music(mcp, music_service, before=decay_engine.ensure_started)
+        logger.info(f"Music cognition enabled / 音乐感知已启用: {music_service.store.db_path}")
+except Exception as e:
+    music_service = None
+    logger.warning(f"Music cognition disabled due to error / 音乐感知模块加载失败: {e}")
+
 
 # =============================================================
 # Dashboard Auth — simple cookie-based session auth
